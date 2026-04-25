@@ -1,0 +1,156 @@
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local player = game.Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+
+local noclip = false
+
+-- Toggle noclip with the "N" key
+UserInputService.InputBegan:Connect(function(input, processed)
+    if not processed and input.KeyCode == Enum.KeyCode.N then
+        noclip = not noclip
+        print("Noclip Status:", noclip)
+    end
+end)
+
+-- Continuous loop to disable collision while noclip is active
+RunService.Stepped:Connect(function()
+    if noclip and character then
+        for _, part in ipairs(character:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.CanCollide = false
+            end
+        end
+    end
+end)
+
+local Players = game:GetService("Players")
+local lp = Players.LocalPlayer
+local mouse = lp:GetMouse()
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+
+-- 1. UI SETUP
+local ScreenGui = Instance.new("ScreenGui", game:GetService("CoreGui"))
+local MainFrame = Instance.new("Frame", ScreenGui)
+MainFrame.Size = UDim2.new(0, 450, 0, 350)
+MainFrame.Position = UDim2.new(0.5, -225, 0.5, -175)
+MainFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+MainFrame.Draggable = true 
+MainFrame.Active = true
+
+local pScroll = Instance.new("ScrollingFrame", MainFrame)
+pScroll.Size = UDim2.new(0.9, 0, 0, 180)
+pScroll.Position = UDim2.new(0.05, 0, 0.1, 0)
+pScroll.BackgroundTransparency = 0.5
+Instance.new("UIListLayout", pScroll).Padding = UDim.new(0, 5)
+
+-- 2. STOP BUTTONS
+local stopP = Instance.new("TextButton", MainFrame)
+stopP.Size = UDim2.new(0.44, 0, 0, 35)
+stopP.Position = UDim2.new(0.05, 0, 0.7, 0)
+stopP.Text = "STOP PLAYER"
+stopP.BackgroundColor3 = Color3.fromRGB(150, 50, 0)
+stopP.TextColor3 = Color3.new(1, 1, 1)
+
+local stopN = Instance.new("TextButton", MainFrame)
+stopN.Size = UDim2.new(0.44, 0, 0, 35)
+stopN.Position = UDim2.new(0.51, 0, 0.7, 0)
+stopN.Text = "STOP NPC"
+stopN.BackgroundColor3 = Color3.fromRGB(100, 0, 150)
+stopN.TextColor3 = Color3.new(1, 1, 1)
+
+-- 3. LOGIC VARIABLES
+local trackP = nil
+local trackN = nil
+local followMode = "None"
+local attacking = false
+
+-- 4. THE AUTO-ATTACK (Slots 1, 2, 3 Only)
+task.spawn(function()
+    while true do
+        if attacking and (trackP or trackN) and lp.Character then
+            for i = 1, 3 do
+                VirtualInputManager:SendKeyEvent(true, tostring(i), false, game)
+                task.wait(0.05)
+                local tool = lp.Character:FindFirstChildOfClass("Tool")
+                if tool then
+                    tool:Activate()
+                    for _, k in pairs({"Z", "X", "C"}) do
+                        VirtualInputManager:SendKeyEvent(true, k, false, game)
+                        task.wait(0.02)
+                        VirtualInputManager:SendKeyEvent(false, k, false, game)
+                    end
+                end
+            end
+        end
+        task.wait(0.1)
+    end
+end)
+
+-- 5. THE FIXED MOVEMENT (REAL TWEEN)
+RunService.Heartbeat:Connect(function()
+    local target = trackN or (trackP and trackP.Character and trackP.Character:FindFirstChild("HumanoidRootPart"))
+    if target and lp.Character and lp.Character:FindFirstChild("HumanoidRootPart") then
+        local root = target:IsA("Model") and target:FindFirstChild("HumanoidRootPart") or target
+        local goal = root.CFrame * CFrame.new(0, 10, 0)
+        
+        -- Facing target
+        lp.Character.HumanoidRootPart.CFrame = CFrame.lookAt(lp.Character.HumanoidRootPart.Position, root.Position)
+
+        if trackN or followMode == "Instant" then
+            lp.Character:PivotTo(goal)
+        elseif followMode == "Tween" then
+            -- REAL TWEEN: Slow and smooth glide to bypass
+            local dist = (lp.Character.HumanoidRootPart.Position - goal.Position).Magnitude
+            local speed = 250 -- Adjust for faster/slower glide
+            TweenService:Create(lp.Character.HumanoidRootPart, TweenInfo.new(dist/speed, Enum.EasingStyle.Linear), {CFrame = goal}):Play()
+        end
+    end
+end)
+
+-- 6. CLICK NPC
+mouse.Button1Down:Connect(function()
+    if mouse.Target and mouse.Target.Parent:FindFirstChild("Humanoid") then
+        local root = mouse.Target.Parent:FindFirstChild("HumanoidRootPart")
+        if root and not Players:GetPlayerFromCharacter(mouse.Target.Parent) then
+            trackN = root
+            trackP = nil
+            attacking = true
+        end
+    end
+end)
+
+-- 7. PLAYER LIST BUILDER
+local function updateList()
+    for _, c in pairs(pScroll:GetChildren()) do if c:IsA("Frame") then c:Destroy() end end
+    for _, p in pairs(Players:GetPlayers()) do
+        if p ~= lp then
+            local f = Instance.new("Frame", pScroll)
+            f.Size = UDim2.new(1, -5, 0, 35)
+            f.BackgroundTransparency = 1
+            
+            local iB = Instance.new("TextButton", f)
+            iB.Size = UDim2.new(0.48, 0, 1, 0)
+            iB.Text = "INST: "..p.DisplayName
+            iB.BackgroundColor3 = Color3.fromRGB(40, 70, 40)
+            iB.MouseButton1Click:Connect(function() trackP = p followMode = "Instant" trackN = nil attacking = true end)
+
+            local tB = Instance.new("TextButton", f)
+            tB.Size = UDim2.new(0.48, 0, 1, 0)
+            tB.Position = UDim2.new(0.52, 0, 0, 0)
+            tB.Text = "TWN: "..p.DisplayName
+            tB.BackgroundColor3 = Color3.fromRGB(40, 40, 70)
+            tB.MouseButton1Click:Connect(function() trackP = p followMode = "Tween" trackN = nil attacking = true end)
+        end
+    end
+end
+
+-- STOP LOGIC
+stopP.MouseButton1Click:Connect(function() trackP = nil followMode = "None" attacking = false end)
+stopN.MouseButton1Click:Connect(function() trackN = nil attacking = false end)
+
+Players.PlayerAdded:Connect(updateList)
+Players.PlayerRemoving:Connect(updateList)
+updateList()
